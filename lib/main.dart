@@ -7,6 +7,7 @@ import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'dart:convert';
 import 'package:intl/intl.dart';
 import 'dart:typed_data';
+import 'package:url_launcher/url_launcher.dart';
 
 // URLs de la API
 const String kApiUrl = "http://3.148.29.34/reportes/";
@@ -23,9 +24,9 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'GPS Reporter',
+      title: 'ReportApp',
       theme: ThemeData(
-        primarySwatch: Colors.blue,
+        primarySwatch: Colors.red,
         visualDensity: VisualDensity.adaptivePlatformDensity,
       ),
       home: const GPSReporterScreen(),
@@ -72,6 +73,7 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
   String _statusMessage = "Presiona 'Enviar' luego de introducir los datos de su reporte";
   Uint8List? _selectedImageBytes; // imagen seleccionada (comprimida)
   final TextEditingController _descripcionController = TextEditingController();
+  String _tipoReporte = "Daños en Planta Urbanisticas"; // Tipo de reporte seleccionado
   
   // Overlay para mensajes emergentes sobre el Drawer
   OverlayEntry? _overlayEntry;
@@ -88,6 +90,123 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
   bool _isRegistering = false;
   String _loggedInUser = "";
   String _loggedInUserEmail = "";
+  UserStatus? _userStatusGlobal; // estado verificación del usuario logueado
+  
+  // Función para obtener el icono y color según el tipo de mensaje
+  Map<String, dynamic> _getStatusIconAndColor() {
+    if (_statusMessage.contains("exitosamente") || _statusMessage.contains("Ubicación obtenida")) {
+      return {
+        'icon': Icons.check_circle_rounded,
+        'color': Colors.green.shade600,
+        'bgColor': Colors.green.withValues(alpha: 0.1),
+        'isLoading': false,
+      };
+    } else if (_statusMessage.contains("Error") || _statusMessage.contains("denegados") || _statusMessage.contains("deshabilitado")) {
+      return {
+        'icon': Icons.error_rounded,
+        'color': Colors.red.shade600,
+        'bgColor': Colors.red.withValues(alpha: 0.1),
+        'isLoading': false,
+      };
+    } else if (_statusMessage.contains("Enviando") || _statusMessage.contains("Obteniendo")) {
+      return {
+        'icon': Icons.sync_rounded,
+        'color': Colors.blue.shade600,
+        'bgColor': Colors.blue.withValues(alpha: 0.1),
+        'isLoading': true,
+      };
+    } else if (_statusMessage.contains("Permisos concedidos") || _statusMessage.contains("Obtener Ubicación")) {
+      return {
+        'icon': Icons.location_on_rounded,
+        'color': Colors.orange.shade600,
+        'bgColor': Colors.orange.withValues(alpha: 0.1),
+        'isLoading': false,
+      };
+    } else if (_statusMessage.contains("permisos") || _statusMessage.contains("necesitan")) {
+      return {
+        'icon': Icons.shield_rounded,
+        'color': Colors.amber.shade700,
+        'bgColor': Colors.amber.withValues(alpha: 0.1),
+        'isLoading': false,
+      };
+    } else if (_statusMessage.contains("GPS") && _statusMessage.contains("deshabilitado")) {
+      return {
+        'icon': Icons.gps_off_rounded,
+        'color': Colors.red.shade600,
+        'bgColor': Colors.red.withValues(alpha: 0.1),
+        'isLoading': false,
+      };
+    } else {
+      return {
+        'icon': Icons.info_rounded,
+        'color': Colors.purple.shade600,
+        'bgColor': Colors.purple.withValues(alpha: 0.1),
+        'isLoading': false,
+      };
+    }
+  }
+
+  // Widget helper para mostrar datos de ubicación
+  Widget _buildLocationDataItem(String label, String value, IconData icon) {
+    return Container(
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: Colors.blue.withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        children: [
+          Icon(
+            icon,
+            size: 16,
+            color: Colors.blue.shade600,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              color: Colors.blue.shade600,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: Colors.blue.shade800,
+            ),
+            textAlign: TextAlign.center,
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Widget helper para mostrar elementos de información
+  Widget _buildInfoItem(IconData icon, String text) {
+    return Row(
+      children: [
+        Icon(
+          icon,
+          size: 16,
+          color: Colors.grey.shade600,
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            '• $text',
+            style: TextStyle(
+              fontSize: 14,
+              color: Colors.grey.shade700,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
   
   @override
   void initState() {
@@ -154,6 +273,8 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
             _loggedInUserEmail = responseData['email'] ?? '';
             _isLoggingIn = false;
           });
+          // Cargar estado de verificación en segundo plano
+          _fetchUserVerificationStatus();
           
           // Limpiar campos de contraseña por seguridad
           _passController.clear();
@@ -219,6 +340,26 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
         }
       }
       debugPrint("Error de login: $e");
+    }
+  }
+
+  Future<void> _fetchUserVerificationStatus() async {
+    if (_loggedInUserEmail.isEmpty) return;
+    try {
+      final resp = await http.get(
+        Uri.parse('${kApiUrl.replaceAll('/reportes/', '')}/usuario-estado/$_loggedInUserEmail'),
+        headers: {'Content-Type': 'application/json'},
+      ).timeout(const Duration(seconds: 8));
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body);
+        if (mounted) {
+          setState(() {
+            _userStatusGlobal = UserStatus.fromJson(data);
+          });
+        }
+      }
+    } catch (_) {
+      // ignorar errores silenciosamente
     }
   }
 
@@ -291,6 +432,7 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.orange,
                       foregroundColor: Colors.white,
+                      
                     ),
                   ),
                 ),
@@ -299,6 +441,9 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
                   width: double.infinity,
                   child: TextButton(
                     onPressed: () => Navigator.of(ctx).pop(),
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.black,
+                    ),
                     child: const Text('Entendido'),
                   ),
                 ),
@@ -421,7 +566,7 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
                       decoration: const InputDecoration(
                         labelText: 'Correo electrónico',
                         border: OutlineInputBorder(),
-                        prefixIcon: Icon(Icons.email),
+                        prefixIcon: Icon(Icons.email, color: Colors.black),
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -447,6 +592,9 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
               actions: [
                 TextButton(
                   onPressed: _isRegistering ? null : () { Navigator.of(ctx).pop(); },
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.black,
+                  ),
                   child: const Text('Cancelar'),
                 ),
                 ElevatedButton.icon(
@@ -469,6 +617,9 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
                       ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                       : const Icon(Icons.person_add),
                   label: Text(_isRegistering ? 'Creando...' : 'Crear'),
+                  style: ElevatedButton.styleFrom(
+                    foregroundColor: Colors.black,
+                  ),
                 ),
               ],
             );
@@ -679,7 +830,7 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
         "timestamp": timestamp,
         "foto_base64": fotoBase64,
         "descripcion": descripcion,
-        "tipo_reporte": "mobile_app"
+        "tipo_reporte": _tipoReporte
       };
 
       final response = await http.post(
@@ -805,12 +956,30 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
     return coordinate.toStringAsFixed(6);
   }
 
+  // Abrir URL del mapa en navegador - método separado para evitar use_build_context_synchronously
+  void _openMapUrl() {
+    final primary = Uri.parse('http://reportapp.ddns.net/mapa');
+    final alt = Uri.parse('https://reportapp.ddns.net/mapa');
+    
+    launchUrl(primary, mode: LaunchMode.platformDefault).then((success) {
+      if (!success) {
+        // Intentar con https si http falla
+        launchUrl(alt, mode: LaunchMode.platformDefault).then((altSuccess) {
+          if (!altSuccess && mounted) {
+            _showMessage('No se pudo abrir el navegador para el mapa');
+          }
+        });
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('GPS Reporter'),
-        backgroundColor: Colors.blue.shade600,
+        title: const Text('ReportApp'),
+        centerTitle: true,
+        backgroundColor: Colors.red.shade600,
         foregroundColor: Colors.white,
         elevation: 4,
       ),
@@ -821,7 +990,7 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
             if (!_isLoggedIn) ...[
               // Interfaz de login
               const Text(
-                '🔒 Iniciar Sesión',
+                'Iniciar Sesión',
                 style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 24),
@@ -830,7 +999,7 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
                 decoration: const InputDecoration(
                   labelText: 'Usuario',
                   border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.person),
+                  prefixIcon: Icon(Icons.person, color: Colors.black),
                 ),
               ),
               const SizedBox(height: 16),
@@ -840,7 +1009,7 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
                 decoration: const InputDecoration(
                   labelText: 'Contraseña',
                   border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.lock),
+                  prefixIcon: Icon(Icons.lock, color: Colors.black),
                 ),
               ),
               const SizedBox(height: 24),
@@ -855,8 +1024,9 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
                     : const Icon(Icons.login),
                 label: Text(_isLoggingIn ? 'Autenticando...' : 'Entrar'),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.blue,
-                  foregroundColor: Colors.white,
+                  backgroundColor: Colors.red,
+                  foregroundColor: Colors.black,
+                  iconColor: Colors.black,
                   padding: const EdgeInsets.symmetric(vertical: 12),
                 ),
               ),
@@ -865,6 +1035,10 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
                 onPressed: _openRegisterDialog,
                 icon: const Icon(Icons.person_add),
                 label: const Text('Crear usuario'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.black,
+                  iconColor: Colors.black
+                ),
               ),
               const SizedBox(height: 16),
               GestureDetector(
@@ -922,8 +1096,9 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
                 icon: const Icon(Icons.person),
                 label: const Text('Mi Perfil'),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.blue,
+                  backgroundColor: Colors.red,
                   foregroundColor: Colors.white,
+                  iconColor: Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 12),
                 ),
               ),
@@ -935,6 +1110,7 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.red,
                   foregroundColor: Colors.white,
+                  iconColor: Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 12),
                 ),
               ),
@@ -949,21 +1125,58 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
           children: [
             // Tarjeta de estado
             Card(
-              elevation: 4,
+              elevation: 2,
               child: Padding(
-                padding: const EdgeInsets.all(16.0),
-                child: Column(
+                padding: const EdgeInsets.all(12.0),
+                child: Row(
                   children: [
-                    Icon(
-                      _locationPermissionGranted ? Icons.gps_fixed : Icons.gps_off,
-                      size: 48,
-                      color: _locationPermissionGranted ? Colors.green : Colors.red,
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: _getStatusIconAndColor()['color'].withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: _getStatusIconAndColor()['isLoading']
+                          ? SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                  _getStatusIconAndColor()['color'],
+                                ),
+                              ),
+                            )
+                          : Icon(
+                              _getStatusIconAndColor()['icon'],
+                              size: 28,
+                              color: _getStatusIconAndColor()['color'],
+                            ),
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      _statusMessage,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 16),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Estado:',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: _getStatusIconAndColor()['color'].withValues(alpha: 0.7),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            _statusMessage,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              color: _getStatusIconAndColor()['color'],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -975,47 +1188,79 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
             // Información de ubicación
             if (_currentPosition != null) ...[
               Card(
-                elevation: 4,
+                elevation: 2,
                 child: Padding(
-                  padding: const EdgeInsets.all(16.0),
+                  padding: const EdgeInsets.all(12.0),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        '📍 Ubicación Actual',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
+                      // Header
                       Row(
                         children: [
-                          const Text('Latitud: ', style: TextStyle(fontWeight: FontWeight.bold)),
-                          Text(_formatCoordinate(_currentPosition!.latitude)),
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: Colors.blue.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Icon(
+                              Icons.location_on_rounded,
+                              size: 20,
+                              color: Colors.blue.shade600,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '📍 Ubicación Actual',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.blue.shade700,
+                            ),
+                          ),
                         ],
                       ),
+                      
+                      const SizedBox(height: 12),
+                      
+                      // Datos de ubicación
                       Row(
                         children: [
-                          const Text('Longitud: ', style: TextStyle(fontWeight: FontWeight.bold)),
-                          Text(_formatCoordinate(_currentPosition!.longitude)),
-                        ],
-                      ),
-                      Row(
-                        children: [
-                          const Text('Precisión: ', style: TextStyle(fontWeight: FontWeight.bold)),
-                          Text('${_currentPosition!.accuracy.toStringAsFixed(1)} m'),
-                        ],
-                      ),
-                      Row(
-                        children: [
-                          const Text('Timestamp: ', style: TextStyle(fontWeight: FontWeight.bold)),
                           Expanded(
-                            child: Text(
-                              DateFormat('dd/MM/yyyy HH:mm:ss').format(
+                            child: _buildLocationDataItem(
+                              'Latitud',
+                              _formatCoordinate(_currentPosition!.latitude),
+                              Icons.explore,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _buildLocationDataItem(
+                              'Longitud',
+                              _formatCoordinate(_currentPosition!.longitude),
+                              Icons.explore_outlined,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _buildLocationDataItem(
+                              'Precisión',
+                              '${_currentPosition!.accuracy.toStringAsFixed(1)} m',
+                              Icons.gps_fixed,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _buildLocationDataItem(
+                              'Hora',
+                              DateFormat('HH:mm:ss').format(
                                 DateTime.fromMillisecondsSinceEpoch(_currentPosition!.timestamp.millisecondsSinceEpoch)
                               ),
-                              overflow: TextOverflow.ellipsis,
+                              Icons.access_time,
                             ),
                           ),
                         ],
@@ -1040,6 +1285,53 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
                 ),
               ),
             
+            const SizedBox(height: 16),
+            
+            // Selector de tipo de reporte
+            Card(
+              elevation: 2,
+              child: Padding(
+                padding: const EdgeInsets.all(12.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Tipo de Reporte:', style: TextStyle(fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      value: _tipoReporte,
+                      decoration: const InputDecoration(
+                        border: OutlineInputBorder(),
+                        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'Daños en Planta Urbanisticas',
+                          child: Text('Daños en Planta Urbanísticas'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'Eventos Culturales',
+                          child: Text('Eventos Culturales'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'Eventos Deportivos',
+                          child: Text('Eventos Deportivos'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'Obras en Proceso',
+                          child: Text('Obras en Proceso'),
+                        ),
+                      ],
+                      onChanged: (String? newValue) {
+                        setState(() {
+                          _tipoReporte = newValue!;
+                        });
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            
             const SizedBox(height: 10),
             // Image selector and preview
             Card(
@@ -1049,7 +1341,7 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('📷 Foto (opcional):', style: TextStyle(fontWeight: FontWeight.bold)),
+                    const Text('Foto (opcional):', style: TextStyle(fontWeight: FontWeight.bold)),
                     const SizedBox(height: 8),
                     Wrap(
                       spacing: 8,
@@ -1057,13 +1349,20 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
                       children: [
                         ElevatedButton.icon(
                           onPressed: () => _pickImage(ImageSource.camera),
-                          icon: const Icon(Icons.camera_alt),
+                          icon: const Icon(Icons.camera_alt, color: Colors.black,),
                           label: const Text('Cámara'),
+                          style: ElevatedButton.styleFrom(
+                            foregroundColor: Colors.black,
+                          ),
                         ),
                         ElevatedButton.icon(
                           onPressed: () => _pickImage(ImageSource.gallery),
-                          icon: const Icon(Icons.photo_library),
+                          icon: const Icon(Icons.photo_library, color: Colors.black,),
+                        
                           label: const Text('Galería'),
+                          style: ElevatedButton.styleFrom(
+                            foregroundColor: Colors.black,
+                          ),
                         ),
 
                         if (_selectedImageBytes != null) ...[
@@ -1100,9 +1399,10 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
               ),
             ),
             
+            const SizedBox(height: 16),
             
             ElevatedButton.icon(
-              onPressed: (_isLoading || !_isLoggedIn) ? null : _getLocationAndSendData,
+              onPressed: (_isLoading || !_isLoggedIn || (_userStatusGlobal != null && _userStatusGlobal!.verificado == false)) ? null : _getLocationAndSendData,
               icon: _isLoading 
                 ? const SizedBox(
                     width: 20, 
@@ -1115,8 +1415,8 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
                 : const Icon(Icons.send),
               label: Text(_isLoading ? 'Procesando...' : 'Enviar'),
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.blue,
-                foregroundColor: Colors.white,
+                backgroundColor: Colors.red,
+                foregroundColor: Colors.black,
                 padding: const EdgeInsets.symmetric(vertical: 12),
               ),
             ),
@@ -1127,7 +1427,28 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.black54),
               ),
+            ] else if (_userStatusGlobal != null && !_userStatusGlobal!.verificado) ...[
+              const SizedBox(height: 8),
+              const Text(
+                'Debes verificar tu cuenta para habilitar el envío de reportes.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.orange),
+              ),
             ],
+            
+            const SizedBox(height: 16),
+            
+            // Botón para ver mapa en tiempo real
+            ElevatedButton.icon(
+              onPressed: _openMapUrl,
+              icon: const Icon(Icons.map_rounded),
+              label: const Text('Ver Mapa en Tiempo Real'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red,
+                foregroundColor: Colors.black,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+              ),
+            ),
             
             const SizedBox(height: 20),
             
@@ -1139,15 +1460,49 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'ℹ️ Información:',
-                      style: TextStyle(fontWeight: FontWeight.bold),
+                    // Header
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: Colors.grey.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Icon(
+                            Icons.info_rounded,
+                            size: 20,
+                            color: Colors.grey.shade600,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Información',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.grey.shade700,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 4),
-                    const Text('• Los datos se envían a tu servidor local'),
+                    const SizedBox(height: 8),
                     
-                    Text('• Al envíar se obtiene la ubicación de su dispositivo móvil'),
-                    Text('• API: $kApiUrl'),
+                    // Lista de información
+                    _buildInfoItem(
+                      Icons.cloud_upload_rounded,
+                      'Los datos se envían al servidor remoto de ReportApp',
+                    ),
+                    const SizedBox(height: 6),
+                    _buildInfoItem(
+                      Icons.gps_fixed_rounded,
+                      'Al enviar se obtiene la ubicación de su dispositivo móvil',
+                    ),
+                    const SizedBox(height: 6),
+                    _buildInfoItem(
+                      Icons.api_rounded,
+                      'API: http://reportapp.ddns.net/api/reportes/',
+                    ),
                   ],
                 ),
               ),
@@ -1262,7 +1617,7 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
                       enabled: !codeSent && !sending && !verifying,
                       decoration: const InputDecoration(
                         labelText: 'Correo registrado',
-                        prefixIcon: Icon(Icons.email),
+                        prefixIcon: Icon(Icons.email, color: Colors.black),
                       ),
                       keyboardType: TextInputType.emailAddress,
                     ),
@@ -1273,7 +1628,7 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
                       obscureText: true,
                       decoration: const InputDecoration(
                         labelText: 'Nueva contraseña',
-                        prefixIcon: Icon(Icons.lock_outline),
+                        prefixIcon: Icon(Icons.lock_outline, color: Colors.black),
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -1283,7 +1638,7 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
                         maxLength: 6,
                         decoration: const InputDecoration(
                           labelText: 'Código de 6 dígitos',
-                          prefixIcon: Icon(Icons.verified_user),
+                          prefixIcon: Icon(Icons.verified_user, color: Colors.black),
                           counterText: '',
                         ),
                         keyboardType: TextInputType.number,
@@ -1314,6 +1669,9 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
                 ),
                 TextButton(
                   onPressed: (sending || verifying) ? null : () => Navigator.of(ctx).pop(),
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.black,
+                  ),
                   child: const Text('Cerrar'),
                 ),
               ],
@@ -1340,17 +1698,34 @@ class UserProfileScreen extends StatefulWidget {
   State<UserProfileScreen> createState() => _UserProfileScreenState();
 }
 
-class _UserProfileScreenState extends State<UserProfileScreen> {
+class _UserProfileScreenState extends State<UserProfileScreen> with WidgetsBindingObserver {
   UserStatus? _userStatus;
   bool _isLoading = true;
   bool _isSendingCode = false;
   bool _isVerifyingCode = false;
   final TextEditingController _codeController = TextEditingController();
+  int _resumeTick = 0; // contador para forzar rebuild tras resume
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadUserStatus();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Al volver (resumed) forzamos un pequeño repaint para evitar corrupción de texto
+    if (state == AppLifecycleState.resumed && mounted) {
+      // Programamos tras el frame para asegurar que el motor esté estable
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          setState(() {
+            _resumeTick++; // cambia key y fuerza reconstrucción profunda
+          });
+        }
+      });
+    }
   }
 
   // Cargar estado del usuario
@@ -1464,14 +1839,16 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Perfil de Usuario'),
-        backgroundColor: Colors.blue,
+        backgroundColor: Colors.red,
         foregroundColor: Colors.white,
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : SingleChildScrollView(
+              key: ValueKey('profile_scroll_$_resumeTick'),
               padding: const EdgeInsets.all(16),
               child: Column(
+                key: ValueKey('profile_column_$_resumeTick'),
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   // Información del usuario
@@ -1583,8 +1960,8 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                                     ? 'Enviando código...'
                                     : 'Enviar código de verificación'),
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: Colors.blue,
-                                  foregroundColor: Colors.white,
+                                  backgroundColor: Colors.red,
+                                  foregroundColor: Colors.black,
                                   padding: const EdgeInsets.symmetric(vertical: 12),
                                 ),
                               ),
@@ -1601,7 +1978,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                                 labelText: 'Código de verificación',
                                 hintText: 'Ingresa el código de 6 dígitos',
                                 border: OutlineInputBorder(),
-                                prefixIcon: Icon(Icons.security),
+                                prefixIcon: Icon(Icons.security, color: Colors.black),
                               ),
                             ),
                             
@@ -1624,7 +2001,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                                     : 'Verificar código'),
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: Colors.green,
-                                  foregroundColor: Colors.white,
+                                  foregroundColor: Colors.black,
                                   padding: const EdgeInsets.symmetric(vertical: 12),
                                 ),
                               ),
@@ -1667,6 +2044,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
   @override
   void dispose() {
     _codeController.dispose();
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 }

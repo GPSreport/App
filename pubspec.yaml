@@ -19,6 +19,7 @@ dependencies:
   intl: ^0.20.2               # Para formatear fechas
   image_picker: ^1.2.0      # Para seleccionar o tomar fotos
   flutter_image_compress: ^2.4.0 # Para comprimir imágenes antes de convertir a base64
+  url_launcher: ^6.3.0 # Para abrir enlaces en el navegador
   
   cupertino_icons: ^1.0.2
 
