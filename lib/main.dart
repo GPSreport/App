@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:http/http.dart' as http;
@@ -25,6 +26,16 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'ReportApp',
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      supportedLocales: const [
+        Locale('es', 'CO'),
+        Locale('es', ''),
+      ],
+      locale: const Locale('es', 'CO'),
       theme: ThemeData(
         primarySwatch: Colors.red,
         visualDensity: VisualDensity.adaptivePlatformDensity,
@@ -70,10 +81,14 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
   Position? _currentPosition;
   bool _isLoading = false;
   bool _locationPermissionGranted = false;
-  String _statusMessage = "Presiona 'Enviar' luego de introducir los datos de su reporte";
-  Uint8List? _selectedImageBytes; // imagen seleccionada (comprimida)
+  String _statusMessage = "Inicia sesión para crear reportes";
+  Uint8List? _selectedImageBytes; // imagen seleccionada (comprimida) - OBLIGATORIA
   final TextEditingController _descripcionController = TextEditingController();
   String _tipoReporte = "Daños en Planta Urbanisticas"; // Tipo de reporte seleccionado
+  
+  // Variables para fechas de eventos
+  DateTime? _fechaInicioEvento;
+  DateTime? _fechaFinEvento;
   
   // Overlay para mensajes emergentes sobre el Drawer
   OverlayEntry? _overlayEntry;
@@ -149,36 +164,49 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
   // Widget helper para mostrar datos de ubicación
   Widget _buildLocationDataItem(String label, String value, IconData icon) {
     return Container(
-      padding: const EdgeInsets.all(8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: Colors.blue.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.grey.shade300),
+        color: Colors.white,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.02),
+            blurRadius: 4,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            icon,
-            size: 16,
-            color: Colors.blue.shade600,
+          Row(
+            children: [
+              Icon(
+                icon,
+                size: 18,
+                color: Colors.grey.shade700,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.grey.shade600,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
-              color: Colors.blue.shade600,
-            ),
-          ),
-          const SizedBox(height: 2),
+          const SizedBox(height: 6),
           Text(
             value,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: Colors.blue.shade800,
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: Colors.black87,
+              letterSpacing: 0.2,
             ),
-            textAlign: TextAlign.center,
           ),
         ],
       ),
@@ -229,6 +257,8 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
       _locationPermissionGranted = status.isGranted;
       if (!_locationPermissionGranted) {
         _statusMessage = "Se necesitan permisos de ubicación";
+      } else if (!_isLoggedIn) {
+        _statusMessage = "Inicia sesión para crear reportes";
       }
     });
   }
@@ -281,6 +311,9 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
           
           if (mounted) {
             _showMessage("¡Bienvenido $_loggedInUser!", isSuccess: true);
+            setState(() {
+              _statusMessage = "Completa los datos y presiona 'Enviar' para crear un reporte";
+            });
             Navigator.of(context).pop(); // Cerrar drawer
           }
         } else {
@@ -368,6 +401,7 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
     setState(() {
       _isLoggedIn = false;
       _loggedInUser = "";
+      _statusMessage = "Inicia sesión para crear reportes";
       _loggedInUserEmail = "";
     });
     _userController.clear();
@@ -689,7 +723,9 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
     setState(() {
       _locationPermissionGranted = status.isGranted;
       if (_locationPermissionGranted) {
-        _statusMessage = "Permisos concedidos. Presiona 'Obtener Ubicación'";
+        _statusMessage = _isLoggedIn 
+          ? "Completa los datos y presiona 'Enviar' para crear un reporte"
+          : "Inicia sesión para crear reportes";
       } else {
         _statusMessage = "Permisos de ubicación denegados";
       }
@@ -734,7 +770,9 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
 
       setState(() {
         _currentPosition = position;
-        _statusMessage = "Ubicación obtenida exitosamente";
+        _statusMessage = _isLoggedIn
+          ? "Ubicación obtenida. Completa los datos y presiona 'Enviar'"
+          : "Ubicación obtenida. Inicia sesión para enviar reportes";
         _isLoading = false;
       });
     } catch (e) {
@@ -743,12 +781,6 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
         _isLoading = false;
       });
     }
-  }
-
-  // Generar foto dummy en base64
-  String _generateDummyPhoto() {
-    // Imagen dummy de 1x1 pixel PNG transparente (contenido base64 sin prefijo data:)
-    return "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO2dZb8AAAAASUVORK5CYII=";
   }
 
   // Seleccionar imagen desde cámara o galería
@@ -809,16 +841,35 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
       return;
     }
 
+    // Validar que se haya seleccionado una imagen
+    if (_selectedImageBytes == null) {
+      _showMessage("Debes seleccionar una foto para el reporte");
+      return;
+    }
+
     setState(() {
       _isLoading = true;
       _statusMessage = "Enviando datos al servidor...";
     });
 
     try {
-      final timestamp = DateTime.now().toIso8601String();
-      final fotoBase64 = _selectedImageBytes != null
-      ? base64Encode(_selectedImageBytes!)
-      : _generateDummyPhoto();
+      // Obtener timestamp actual del dispositivo (hora local de Bogotá)
+      // El servidor interpretará esto como hora de Bogotá directamente
+      final now = DateTime.now();
+      
+      // Formatear timestamp sin microsegundos (ISO 8601 sin timezone)
+      // Formato: YYYY-MM-DDTHH:mm:ss
+      final timestamp = '${now.year.toString().padLeft(4, '0')}-'
+          '${now.month.toString().padLeft(2, '0')}-'
+          '${now.day.toString().padLeft(2, '0')}T'
+          '${now.hour.toString().padLeft(2, '0')}:'
+          '${now.minute.toString().padLeft(2, '0')}:'
+          '${now.second.toString().padLeft(2, '0')}';
+      
+      debugPrint('🕐 Timestamp generado: $timestamp');
+      
+      // Codificar imagen a base64 (ya validamos que existe)
+      final fotoBase64 = base64Encode(_selectedImageBytes!);
 
       final descripcion = _descripcionController.text.trim().isEmpty
         ? "Reporte enviado desde app móvil"
@@ -833,30 +884,114 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
         "tipo_reporte": _tipoReporte
       };
 
+      // Agregar fechas de evento si es un evento cultural o deportivo
+      debugPrint('📋 Tipo de reporte: $_tipoReporte');
+      debugPrint('   Fecha inicio evento: $_fechaInicioEvento');
+      debugPrint('   Fecha fin evento: $_fechaFinEvento');
+      
+      if (_tipoReporte == 'Eventos Culturales' || _tipoReporte == 'Eventos Deportivos') {
+        debugPrint('✓ Es un evento cultural/deportivo');
+        
+        if (_fechaInicioEvento != null) {
+          // Usar la fecha/hora local directamente (ya está en hora de Bogotá)
+          final inicio = _fechaInicioEvento!;
+          final fechaInicioStr = '${inicio.year.toString().padLeft(4, '0')}-'
+              '${inicio.month.toString().padLeft(2, '0')}-'
+              '${inicio.day.toString().padLeft(2, '0')}T'
+              '${inicio.hour.toString().padLeft(2, '0')}:'
+              '${inicio.minute.toString().padLeft(2, '0')}:'
+              '${inicio.second.toString().padLeft(2, '0')}';
+          data['fecha_inicio_evento'] = fechaInicioStr;
+          debugPrint('  ✅ Agregando fecha_inicio_evento: $fechaInicioStr');
+        } else {
+          debugPrint('  ⚠️  fecha_inicio_evento es null');
+        }
+        
+        if (_fechaFinEvento != null) {
+          // Usar la fecha/hora local directamente (ya está en hora de Bogotá)
+          final fin = _fechaFinEvento!;
+          final fechaFinStr = '${fin.year.toString().padLeft(4, '0')}-'
+              '${fin.month.toString().padLeft(2, '0')}-'
+              '${fin.day.toString().padLeft(2, '0')}T'
+              '${fin.hour.toString().padLeft(2, '0')}:'
+              '${fin.minute.toString().padLeft(2, '0')}:'
+              '${fin.second.toString().padLeft(2, '0')}';
+          data['fecha_fin_evento'] = fechaFinStr;
+          debugPrint('  ✅ Agregando fecha_fin_evento: $fechaFinStr');
+        } else {
+          debugPrint('  ⚠️  fecha_fin_evento es null');
+        }
+      } else {
+        debugPrint('✗ No es un evento cultural/deportivo, no se agregan fechas');
+      }
+      
+      debugPrint('📤 Datos a enviar: ${jsonEncode(data)}');
+
       final response = await http.post(
         Uri.parse(kApiUrl),
         headers: {
           'Content-Type': 'application/json',
         },
         body: jsonEncode(data),
+      ).timeout(
+        const Duration(seconds: 30),
+        onTimeout: () {
+          throw Exception('Tiempo de espera agotado. Verifica tu conexión a internet.');
+        },
       );
 
+      debugPrint('📥 Respuesta del servidor: ${response.statusCode}');
+      
       if (response.statusCode == 200) {
+        debugPrint('✅ Reporte enviado exitosamente');
         setState(() {
           _statusMessage = "¡Datos enviados exitosamente!";
           _isLoading = false;
+          // Limpiar campos después de enviar exitosamente
+          _selectedImageBytes = null;
+          _descripcionController.clear();
+          _fechaInicioEvento = null;
+          _fechaFinEvento = null;
         });
         _showMessage("Reporte enviado correctamente", isSuccess: true);
       } else {
-        throw Exception("Error del servidor: ${response.statusCode}");
+        // Intentar extraer mensaje de error del servidor
+        String errorMsg = "Error del servidor (${response.statusCode})";
+        try {
+          final errorData = jsonDecode(response.body);
+          if (errorData['detail'] != null) {
+            errorMsg = errorData['detail'];
+          }
+        } catch (_) {
+          // Si no se puede parsear, usar mensaje genérico
+        }
+        debugPrint('❌ Error del servidor: $errorMsg');
+        throw Exception(errorMsg);
       }
     } catch (e) {
+      debugPrint('❌ Error en envío de datos: $e');
+      
+      String errorMessage = "Error al enviar datos";
+      
+      if (e.toString().contains('SocketException') || e.toString().contains('NetworkException')) {
+        errorMessage = "Sin conexión a internet";
+      } else if (e.toString().contains('TimeoutException') || e.toString().contains('agotado')) {
+        errorMessage = "Tiempo de espera agotado";
+      } else if (e.toString().contains('FormatException')) {
+        errorMessage = "Error en formato de datos";
+      } else if (e.toString().contains('Exception: ')) {
+        // Extraer mensaje después de "Exception: "
+        final parts = e.toString().split('Exception: ');
+        if (parts.length > 1) {
+          errorMessage = parts[1];
+        }
+      }
+      
       setState(() {
-        _statusMessage = "Error al enviar datos, no se pudo conectar con el servidor";
+        _statusMessage = errorMessage;
         _isLoading = false;
       });
-      _showMessage("Error al enviar datos");
-      debugPrint("Error al enviar datos: $e");
+      _showMessage(errorMessage);
     }
   }
 
@@ -1130,52 +1265,32 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
                 padding: const EdgeInsets.all(12.0),
                 child: Row(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: _getStatusIconAndColor()['color'].withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: _getStatusIconAndColor()['isLoading']
-                          ? SizedBox(
-                              width: 24,
-                              height: 24,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                valueColor: AlwaysStoppedAnimation<Color>(
-                                  _getStatusIconAndColor()['color'],
-                                ),
+                    // Indicador visual de estado
+                    _getStatusIconAndColor()['isLoading']
+                        ? SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.5,
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                _getStatusIconAndColor()['color'],
                               ),
-                            )
-                          : Icon(
-                              _getStatusIconAndColor()['icon'],
-                              size: 28,
-                              color: _getStatusIconAndColor()['color'],
                             ),
-                    ),
-                    const SizedBox(width: 16),
+                          )
+                        : Icon(
+                            _getStatusIconAndColor()['icon'],
+                            size: 20,
+                            color: _getStatusIconAndColor()['color'],
+                          ),
+                    const SizedBox(width: 12),
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Estado:',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: _getStatusIconAndColor()['color'].withValues(alpha: 0.7),
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            _statusMessage,
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                              color: _getStatusIconAndColor()['color'],
-                            ),
-                          ),
-                        ],
+                      child: Text(
+                        _statusMessage,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.normal,
+                          color: Colors.black87,
+                        ),
                       ),
                     ),
                   ],
@@ -1183,47 +1298,66 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
               ),
             ),
             
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
             
             // Información de ubicación
             if (_currentPosition != null) ...[
               Card(
-                elevation: 2,
+                elevation: 1,
+                color: Colors.grey.shade50,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: BorderSide(color: Colors.grey.shade300),
+                ),
                 child: Padding(
-                  padding: const EdgeInsets.all(12.0),
+                  padding: const EdgeInsets.all(18.0),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Header
                       Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
                           Container(
-                            padding: const EdgeInsets.all(8),
+                            height: 42,
+                            width: 42,
                             decoration: BoxDecoration(
-                              color: Colors.blue.withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(8),
+                              color: Colors.red.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(12),
                             ),
-                            child: Icon(
-                              Icons.location_on_rounded,
-                              size: 20,
-                              color: Colors.blue.shade600,
+                            child: Center(
+                              child: Icon(
+                                Icons.location_on_outlined,
+                                color: Colors.red.shade600,
+                              ),
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          Text(
-                            '📍 Ubicación Actual',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.blue.shade700,
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Ubicación actual',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.black.withValues(alpha: 0.85),
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Coordenadas capturadas desde tu dispositivo',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.grey.shade600,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ],
                       ),
-                      
-                      const SizedBox(height: 12),
-                      
-                      // Datos de ubicación
+                      const SizedBox(height: 18),
                       Row(
                         children: [
                           Expanded(
@@ -1233,7 +1367,7 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
                               Icons.explore,
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 12),
                           Expanded(
                             child: _buildLocationDataItem(
                               'Longitud',
@@ -1243,7 +1377,7 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 12),
                       Row(
                         children: [
                           Expanded(
@@ -1253,12 +1387,14 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
                               Icons.gps_fixed,
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 12),
                           Expanded(
                             child: _buildLocationDataItem(
                               'Hora',
                               DateFormat('HH:mm:ss').format(
-                                DateTime.fromMillisecondsSinceEpoch(_currentPosition!.timestamp.millisecondsSinceEpoch)
+                                DateTime.fromMillisecondsSinceEpoch(
+                                  _currentPosition!.timestamp.millisecondsSinceEpoch,
+                                ),
                               ),
                               Icons.access_time,
                             ),
@@ -1324,6 +1460,11 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
                       onChanged: (String? newValue) {
                         setState(() {
                           _tipoReporte = newValue!;
+                          // Resetear fechas si no es evento
+                          if (_tipoReporte != 'Eventos Culturales' && _tipoReporte != 'Eventos Deportivos') {
+                            _fechaInicioEvento = null;
+                            _fechaFinEvento = null;
+                          }
                         });
                       },
                     ),
@@ -1383,6 +1524,185 @@ class _GPSReporterScreenState extends State<GPSReporterScreen> {
                         ]
                       ],
                     ),
+                    
+                    // Selectores de fecha para eventos
+                    if (_tipoReporte == 'Eventos Culturales' || _tipoReporte == 'Eventos Deportivos') ...[
+                      const SizedBox(height: 16),
+                      const Divider(),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Fechas del Evento:',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                      ),
+                      const SizedBox(height: 12),
+                      
+                      // Selector de fecha/hora de inicio
+                      InkWell(
+                        onTap: () async {
+                          final DateTime? pickedDate = await showDatePicker(
+                            context: context,
+                            initialDate: _fechaInicioEvento ?? DateTime.now(),
+                            firstDate: DateTime.now(),
+                            lastDate: DateTime.now().add(const Duration(days: 365)),
+                          );
+                          
+                          if (pickedDate != null) {
+                            if (!mounted) return;
+                            final TimeOfDay? pickedTime = await showTimePicker(
+                              context: context,
+                              initialTime: TimeOfDay.fromDateTime(_fechaInicioEvento ?? DateTime.now()),
+                              initialEntryMode: TimePickerEntryMode.dial,
+                              builder: (pickerContext, child) {
+                                final mediaQueryData = MediaQuery.of(pickerContext);
+                                return MediaQuery(
+                                  data: mediaQueryData.copyWith(alwaysUse24HourFormat: false),
+                                  child: child ?? const SizedBox.shrink(),
+                                );
+                              },
+                            );
+                            
+                            if (pickedTime != null) {
+                              final DateTime nuevoInicio = DateTime(
+                                pickedDate.year,
+                                pickedDate.month,
+                                pickedDate.day,
+                                pickedTime.hour,
+                                pickedTime.minute,
+                              );
+                              bool reinicioFin = false;
+                              setState(() {
+                                _fechaInicioEvento = nuevoInicio;
+                                if (_fechaFinEvento != null && _fechaFinEvento!.isBefore(nuevoInicio)) {
+                                  _fechaFinEvento = null;
+                                  reinicioFin = true;
+                                }
+                              });
+                              if (reinicioFin) {
+                                _showMessage('La fecha de fin se reinició porque era anterior al inicio');
+                              }
+                            }
+                          }
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            border: Border.all(color: Colors.grey),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.event, color: Colors.red),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Inicio del Evento',
+                                      style: TextStyle(fontSize: 12, color: Colors.grey),
+                                    ),
+                                    Text(
+                                      _fechaInicioEvento != null
+                                          ? DateFormat('dd/MM/yyyy - hh:mm a', 'es_CO').format(_fechaInicioEvento!)
+                                          : 'Seleccionar fecha y hora',
+                                      style: const TextStyle(fontSize: 16),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      
+                      const SizedBox(height: 12),
+                      
+                      // Selector de fecha/hora de fin
+                      InkWell(
+                        onTap: () async {
+                          if (_fechaInicioEvento == null) {
+                            _showMessage('Primero define la fecha y hora de inicio del evento');
+                            return;
+                          }
+
+                          final DateTime fechaInicio = _fechaInicioEvento!;
+                          final DateTime initialBase = _fechaFinEvento ?? fechaInicio;
+                          final DateTime? pickedDate = await showDatePicker(
+                            context: context,
+                            initialDate: initialBase.isBefore(fechaInicio) ? fechaInicio : initialBase,
+                            firstDate: fechaInicio,
+                            lastDate: fechaInicio.add(const Duration(days: 365)),
+                          );
+                          
+                          if (pickedDate != null) {
+                            if (!mounted) return;
+                            final TimeOfDay? pickedTime = await showTimePicker(
+                              context: context,
+                              initialTime: TimeOfDay.fromDateTime(initialBase),
+                              initialEntryMode: TimePickerEntryMode.dial,
+                              builder: (pickerContext, child) {
+                                final mediaQueryData = MediaQuery.of(pickerContext);
+                                return MediaQuery(
+                                  data: mediaQueryData.copyWith(alwaysUse24HourFormat: false),
+                                  child: child ?? const SizedBox.shrink(),
+                                );
+                              },
+                            );
+                            
+                            if (pickedTime != null) {
+                              final DateTime fechaFinSeleccionada = DateTime(
+                                pickedDate.year,
+                                pickedDate.month,
+                                pickedDate.day,
+                                pickedTime.hour,
+                                pickedTime.minute,
+                              );
+
+                              if (fechaFinSeleccionada.isBefore(fechaInicio)) {
+                                _showMessage('La fecha y hora de fin no pueden ser anteriores al inicio');
+                                return;
+                              }
+
+                              setState(() {
+                                _fechaFinEvento = fechaFinSeleccionada;
+                              });
+                            }
+                          }
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            border: Border.all(color: Colors.grey),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.event_available, color: Colors.red),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Fin del Evento',
+                                      style: TextStyle(fontSize: 12, color: Colors.grey),
+                                    ),
+                                    Text(
+                                      _fechaFinEvento != null
+                                          ? DateFormat('dd/MM/yyyy - hh:mm a', 'es_CO').format(_fechaFinEvento!)
+                                          : 'Seleccionar fecha y hora',
+                                      style: const TextStyle(fontSize: 16),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      
+                      const SizedBox(height: 8),
+                    ],
                     const SizedBox(height: 12),
                     TextField(
                       controller: _descripcionController,
