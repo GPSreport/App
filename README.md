@@ -376,12 +376,4 @@ La app utiliza `StatefulWidget` con los siguientes estados principales:
 
 ---
 
-## 📚 Documentación Adicional
-
-- [README-setup.md](./README-setup.md) - Instrucciones de configuración
-- [INSTRUCCIONES_SERVIDOR.md](./INSTRUCCIONES_SERVIDOR.md) - Configuración del servidor
-- [VERIFICACION_CODIGO_6_DIGITOS.md](./VERIFICACION_CODIGO_6_DIGITOS.md) - Sistema de verificación
-
----
-
 *Última actualización: Marzo 2026*
