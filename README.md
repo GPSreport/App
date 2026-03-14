@@ -1,3 +1,32 @@
+## Technologies Used
+
+### Programming and markup languages
+  <img src="https://img.shields.io/badge/dart-%230175C2.svg?style=for-the-badge&logo=dart&logoColor=white"/>
+  <img src="https://img.shields.io/badge/yaml-%23CB171E.svg?style=for-the-badge&logo=yaml&logoColor=white"/>
+  <img src="https://img.shields.io/badge/json-%23000000.svg?style=for-the-badge&logo=json&logoColor=white"/>
+  <img src="https://img.shields.io/badge/markdown-%23000000.svg?style=for-the-badge&logo=markdown&logoColor=white"/>
+
+### 🧰 Frameworks and libraries
+  <img src="https://img.shields.io/badge/flutter-%2302569B.svg?style=for-the-badge&logo=flutter&logoColor=white"/>
+  <img src="https://img.shields.io/badge/material_design-%23757575.svg?style=for-the-badge&logo=materialdesign&logoColor=white"/>
+  <img src="https://img.shields.io/badge/geolocator-%232196F3.svg?style=for-the-badge&logo=googlemaps&logoColor=white"/>
+  <img src="https://img.shields.io/badge/permission_handler-%234CAF50.svg?style=for-the-badge&logo=android&logoColor=white"/>
+  <img src="https://img.shields.io/badge/http-%23005F99.svg?style=for-the-badge&logo=fastapi&logoColor=white"/>
+  <img src="https://img.shields.io/badge/image_picker-%23FF7043.svg?style=for-the-badge&logo=googlephotos&logoColor=white"/>
+  <img src="https://img.shields.io/badge/flutter_image_compress-%23AB47BC.svg?style=for-the-badge&logo=flutter&logoColor=white"/>
+
+### Databases and cloud hosting
+  <img src="https://img.shields.io/badge/fastapi_backend-%23009688.svg?style=for-the-badge&logo=fastapi&logoColor=white"/>
+  <img src="https://img.shields.io/badge/mysql-%234479A1.svg?style=for-the-badge&logo=mysql&logoColor=white"/>
+  <img src="https://img.shields.io/badge/aws_ses-%23FF9900.svg?style=for-the-badge&logo=amazonsimpleemailservice&logoColor=white"/>
+
+### Software and tools
+  <img src="https://img.shields.io/badge/android-%233DDC84.svg?style=for-the-badge&logo=android&logoColor=white"/>
+  <img src="https://img.shields.io/badge/ios-%23000000.svg?style=for-the-badge&logo=ios&logoColor=white"/>
+  <img src="https://img.shields.io/badge/gradle-%2302303A.svg?style=for-the-badge&logo=gradle&logoColor=white"/>
+  <img src="https://img.shields.io/badge/xcode-%23147EFB.svg?style=for-the-badge&logo=xcode&logoColor=white"/>
+  <img src="https://img.shields.io/badge/git-%23F05033.svg?style=for-the-badge&logo=git&logoColor=white"/>
+
 # 📱 GPS Reporter - Aplicación Móvil Flutter
 
 ## 📋 Resumen del Proyecto
