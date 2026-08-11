@@ -14,6 +14,9 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   
+  # UI Design System
+  shadcn_flutter: ^0.0.36       # Sistema de diseño shadcn/ui
+  
   # Dependencias para GPS y HTTP
   geolocator: ^14.0.2          # Para obtener ubicación GPS
   permission_handler: ^12.0.1  # Para manejar permisos
